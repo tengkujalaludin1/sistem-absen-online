@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <title>Absensi Guru QR Code</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+  <!-- Tailwind -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- QR Scanner -->
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+
+  <!-- QR Generator -->
+  <script src="https://unpkg.com/qrcode@1.5.3/build/qrcode.min.js"></script>
+
+  <!-- FIX: SCANNER TIDAK MENCURI KLIK -->
+  <style>
+    #reader video {
+      pointer-events: none;
+    }
+  </style>
+</head>
+
+<body class="bg-emerald-900 min-h-screen p-4">
+
+<header class="text-center text-white mb-5">
+  <h1 class="text-3xl font-bold">Absensi Guru</h1>
+  <p>Pondok Pesantren Darul Ulum Indragiri</p>
+  <p id="clock" class="text-2xl mt-2 font-semibold"></p>
+</header>
+
+<!-- ================== ABSENSI ================== -->
+<div class="max-w-md mx-auto bg-white rounded-2xl shadow-xl p-4">
+
+  <p class="text-center text-slate-600 mb-3">
+    Arahkan kamera ke QR Code guru
+  </p>
+
+  <div id="reader" class="aspect-square rounded-xl overflow-hidden mb-4"></div>
+
+  <div class="flex gap-2 mb-3">
+    <button id="startBtn" onclick="startScanner()"
+      class="flex-1 bg-emerald-600 text-white py-3 rounded-xl">
+      Mulai Scan
+    </button>
+
+    <button id="stopBtn" onclick="stopScanner()"
+      class="flex-1 bg-slate-300 py-3 rounded-xl hidden">
+      Stop
+    </button>
+  </div>
+
+  <div id="result"
+    class="hidden bg-emerald-50 border border-emerald-200 p-3 rounded-xl mb-3">
+    <p id="nama" class="font-bold text-emerald-800"></p>
+    <p id="waktu" class="text-sm text-emerald-600"></p>
+  </div>
+
+  <button onclick="downloadCSV()"
+    class="w-full bg-blue-600 text-white py-3 rounded-xl">
+    Download Rekap Absensi (CSV)
+  </button>
+</div>
+
+<!-- ================== LOGIN ADMIN ================== -->
+<div id="loginAdmin"
+  class="max-w-md mx-auto bg-white rounded-2xl shadow-xl p-4 mt-6">
+
+  <h2 class="font-bold text-center mb-3">Login Admin</h2>
+
+  <input id="adminPin" type="password"
+    placeholder="Masukkan PIN Admin"
+    class="w-full border rounded-xl px-3 py-2 mb-2">
+
+  <button onclick="loginAdmin()"
+    class="w-full bg-slate-800 text-white py-2 rounded-xl">
+    Masuk
+  </button>
+</div>
+
+<!-- ================== PANEL ADMIN ================== -->
+<div id="adminPanel"
+  class="hidden max-w-md mx-auto bg-white rounded-2xl shadow-xl p-4 mt-6">
+
+  <h2 class="font-bold text-center mb-3">Panel Admin</h2>
+
+  <input id="guruName" type="text"
+    placeholder="Nama Guru"
+    class="w-full border rounded-xl px-3 py-2 mb-2">
+
+  <button onclick="addGuru()"
+    class="w-full bg-emerald-700 text-white py-2 rounded-xl mb-2">
+    Tambah Guru & Buat QR
+  </button>
+
+  <canvas id="adminQR" class="mx-auto my-3"></canvas>
+
+  <button onclick="downloadAdminQR()"
+    class="w-full bg-purple-600 text-white py-2 rounded-xl mb-3">
+    Download QR Guru
+  </button>
+
+  <ul id="guruList" class="text-sm text-slate-600"></ul>
+</div>
+
+<footer class="text-center text-slate-300 text-xs mt-6">
+  Sistem Absensi Digital © 2024
+</footer>
+
+<script>
+/* ================== KONFIG ================== */
+const ADMIN_PIN = "1234"; // GANTI PIN
+const GOOGLE_SCRIPT_URL = "PASTE_URL_APPS_SCRIPT_KAMU";
+
+/* ================== JAM ================== */
+setInterval(() => {
+  clock.textContent = new Date().toLocaleTimeString('id-ID');
+}, 1000);
+
+/* ================== ABSENSI ================== */
+let html5QrCode = null;
+let scanning = false;
+let absensi = JSON.parse(localStorage.getItem('absensi')) || [];
+
+async function startScanner() {
+  if (scanning) return;
+
+  html5QrCode = new Html5Qrcode("reader");
+  await html5QrCode.start(
+    { facingMode: "environment" },
+    { fps: 10, qrbox: 250 },
+    onScan
+  );
+
+  scanning = true;
+  startBtn.classList.add('hidden');
+  stopBtn.classList.remove('hidden');
+}
+
+async function stopScanner() {
+  if (!scanning) return;
+
+  await html5QrCode.stop();
+  html5QrCode.clear();
+  scanning = false;
+
+  stopBtn.classList.add('hidden');
+  startBtn.classList.remove('hidden');
+}
+
+/* 🔧 FIX UTAMA: SCANNER AUTO STOP */
+async function onScan(text) {
+  if (!scanning) return;
+
+  await stopScanner(); // ← PENTING
+
+  const now = new Date();
+  const tanggal = now.toLocaleDateString('id-ID');
+  const jam = now.toLocaleTimeString('id-ID');
+
+  if (absensi.find(a => a.nama === text && a.tanggal === tanggal)) {
+    alert('Guru sudah absen hari ini');
+    return;
+  }
+
+  const data = { nama: text, tanggal, jam };
+  absensi.push(data);
+  localStorage.setItem('absensi', JSON.stringify(absensi));
+
+  fetch(GOOGLE_SCRIPT_URL, {
+    method: "POST",
+    body: JSON.stringify(data),
+    headers: { "Content-Type": "application/json" }
+  }).catch(() => {});
+
+  nama.textContent = text;
+  waktu.textContent = `Tercatat ${tanggal} ${jam}`;
+  result.classList.remove('hidden');
+}
+
+/* ================== CSV ================== */
+function downloadCSV() {
+  if (absensi.length === 0) {
+    alert("Data kosong");
+    return;
+  }
+
+  let csv = "Nama,Tanggal,Jam\n";
+  absensi.forEach(a => {
+    csv += `${a.nama},${a.tanggal},${a.jam}\n`;
+  });
+
+  const blob = new Blob([csv], { type: "text/csv" });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "rekap-absensi.csv";
+  a.click();
+}
+
+/* ================== ADMIN ================== */
+let guruData = JSON.parse(localStorage.getItem('guruData')) || [];
+
+function loginAdmin() {
+  if (adminPin.value === ADMIN_PIN) {
+    loginAdmin.style.display = "none";
+    adminPanel.classList.remove("hidden");
+    renderGuru();
+  } else {
+    alert("PIN salah");
+  }
+}
+
+function addGuru() {
+  const name = guruName.value.trim();
+  if (!name || guruData.includes(name)) return;
+
+  guruData.push(name);
+  localStorage.setItem('guruData', JSON.stringify(guruData));
+  QRCode.toCanvas(adminQR, name, { width: 220 });
+  guruName.value = "";
+  renderGuru();
+}
+
+function renderGuru() {
+  guruList.innerHTML = "";
+  guruData.forEach((g, i) => {
+    const li = document.createElement("li");
+    li.textContent = `${i + 1}. ${g}`;
+    guruList.appendChild(li);
+  });
+}
+
+function downloadAdminQR() {
+  const a = document.createElement("a");
+  a.href = adminQR.toDataURL("image/png");
+  a.download = "qr-guru.png";
+  a.click();
+}
+</script>
+
+</body>
+</html>
